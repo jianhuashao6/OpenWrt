@@ -1,6 +1,7 @@
+# Placeholder: full LEDE .config is loaded at build time.
+# If this file is shorter than 10KB, the workflow downloads:
+#   https://raw.githubusercontent.com/cs-star/OpenWrt/main/config/lede-master/config
+# ROOTFS partition is forced to 1024MB (1G) in build-x86.yml and diy-part2.sh.
 #
-# Automatically generated file; DO NOT EDIT.
-# LEDE Configuration
-#
-CONFIG_MODULES=y
-CONFIG_HAVE_DOT_CONFIG=y
+# To use a custom config: replace this file with a real OpenWrt .config
+# (must be >10KB) generated via make menuconfig.
