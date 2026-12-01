@@ -13,7 +13,16 @@ DEFAULT_IP="192.168.100.253"
 ROOTFS_PARTSIZE="1024"   # 根分区 1G
 
 # ---------------------------------------------------------------------------
-# 1. 先把默认主题依赖全部指向 Argon（再删其它主题，避免依赖断裂）
+# 0. 剔除上游易坏 Go 包（否则整次编译失败）
+# ---------------------------------------------------------------------------
+rm -rf \
+  feeds/helloworld/v2ray-plugin package/feeds/helloworld/v2ray-plugin \
+  feeds/packages/net/geoview package/feeds/packages/geoview \
+  2>/dev/null || true
+log "已移除易坏包：v2ray-plugin、geoview（若存在）"
+
+# ---------------------------------------------------------------------------
+# 1. 默认主题依赖全部指向 Argon
 # ---------------------------------------------------------------------------
 if [ -d "feeds/luci/collections" ]; then
   while IFS= read -r mf; do
@@ -51,7 +60,7 @@ if [ -f "$settings_file" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# 2. .config：只启用 Argon，关闭其它主题；根分区 1G
+# 2. .config：Argon + 根分区 1G + 关闭易坏包
 # ---------------------------------------------------------------------------
 if [ -f .config ]; then
   if grep -q 'CONFIG_PACKAGE_luci-theme-argon' .config; then
@@ -60,7 +69,6 @@ if [ -f .config ]; then
     echo 'CONFIG_PACKAGE_luci-theme-argon=y' >> .config
   fi
 
-  # 可选配置插件（存在则启用）
   if [ -d "package/luci-app-argon-config" ] || [ -d "feeds/luci/applications/luci-app-argon-config" ]; then
     if grep -q 'CONFIG_PACKAGE_luci-app-argon-config' .config; then
       sed -i 's/.*CONFIG_PACKAGE_luci-app-argon-config.*/CONFIG_PACKAGE_luci-app-argon-config=y/' .config
@@ -76,19 +84,29 @@ if [ -f .config ]; then
       echo "# CONFIG_PACKAGE_luci-theme-${t} is not set" >> .config
     fi
   done
-  log ".config 已设置为仅启用 luci-theme-argon"
 
-  # 根分区大小 → 1G (1024 MB)
+  sed -i \
+    -e 's/^CONFIG_PACKAGE_luci-app-passwall_INCLUDE_V2ray_Plugin=y/# CONFIG_PACKAGE_luci-app-passwall_INCLUDE_V2ray_Plugin is not set/' \
+    -e 's/^CONFIG_PACKAGE_v2ray-plugin=y/# CONFIG_PACKAGE_v2ray-plugin is not set/' \
+    -e 's/^CONFIG_PACKAGE_geoview=y/# CONFIG_PACKAGE_geoview is not set/' \
+    -e 's/^CONFIG_DEFAULT_luci-app-ssr-plus=y/# CONFIG_DEFAULT_luci-app-ssr-plus is not set/' \
+    .config || true
+
+  for pkg in v2ray-plugin geoview; do
+    grep -q "CONFIG_PACKAGE_${pkg}" .config \
+      || echo "# CONFIG_PACKAGE_${pkg} is not set" >> .config
+  done
+
   if grep -q '^CONFIG_TARGET_ROOTFS_PARTSIZE=' .config; then
     sed -i "s/^CONFIG_TARGET_ROOTFS_PARTSIZE=.*/CONFIG_TARGET_ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}/" .config
   else
     echo "CONFIG_TARGET_ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}" >> .config
   fi
-  log "根分区大小 → ${ROOTFS_PARTSIZE} MB (1G)"
+  log ".config：Argon + 根分区 ${ROOTFS_PARTSIZE}MB + 已关闭易坏包"
 fi
 
 # ---------------------------------------------------------------------------
-# 3. 删除其它主题目录（feeds 更新后）
+# 3. 删除其它主题目录
 # ---------------------------------------------------------------------------
 for t in \
   luci-theme-bootstrap \
@@ -114,11 +132,9 @@ done
 # 4. 固件版本日期
 # ---------------------------------------------------------------------------
 build_date="$(date +%Y.%m.%d)"
-if [ -f "$settings_file" ]; then
-  if grep -q '@BUILD_DATE@' "$settings_file"; then
-    sed -i "s/@BUILD_DATE@/${build_date}/g" "$settings_file"
-    log "已设置固件构建日期：${build_date}"
-  fi
+if [ -f "$settings_file" ] && grep -q '@BUILD_DATE@' "$settings_file"; then
+  sed -i "s/@BUILD_DATE@/${build_date}/g" "$settings_file"
+  log "已设置固件构建日期：${build_date}"
 fi
 
 # ---------------------------------------------------------------------------
@@ -138,11 +154,12 @@ fi
 # 6. 默认 LAN IP
 # ---------------------------------------------------------------------------
 if [ -f "$cfg_gen" ]; then
-  sed -i "s/192\.168\.[0-9]\+\.1/${DEFAULT_IP}/g" "$cfg_gen"
+  sed -i "s/192\.168\.[0-9]\+\.[0-9]\+/${DEFAULT_IP}/g" "$cfg_gen" 2>/dev/null \
+    || sed -i "s/192\.168\.[0-9]\+\.1/${DEFAULT_IP}/g" "$cfg_gen"
   log "config_generate 默认 IP → ${DEFAULT_IP}"
 fi
 if [ -f "$settings_file" ]; then
-  sed -i "s/192\.168\.[0-9]\+\.1/${DEFAULT_IP}/g" "$settings_file" || true
+  sed -i "s/192\.168\.[0-9]\+\.[0-9]\+/${DEFAULT_IP}/g" "$settings_file" 2>/dev/null || true
   log "default-settings IP → ${DEFAULT_IP}"
 fi
 
@@ -159,4 +176,4 @@ if [ -f "$settings_file" ]; then
   sed -i "s/zonename='UTC'/zonename='Asia\/Shanghai'/g" "$settings_file" 2>/dev/null || true
 fi
 
-log "构建后自定义步骤完成（仅 Argon，根分区 ${ROOTFS_PARTSIZE}MB）。"
+log "构建后自定义步骤完成（Argon / IP ${DEFAULT_IP} / 根分区 ${ROOTFS_PARTSIZE}MB）。"

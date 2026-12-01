@@ -1,7 +1,12 @@
-# Placeholder: full LEDE .config is loaded at build time.
-# If this file is shorter than 10KB, the workflow downloads:
+# Placeholder — full .config is downloaded at build time when this file is <10KB.
+# Fallback URL (see .github/workflows/build-x86.yml):
 #   https://raw.githubusercontent.com/cs-star/OpenWrt/main/config/lede-master/config
-# ROOTFS partition is forced to 1024MB (1G) in build-x86.yml and diy-part2.sh.
 #
-# To use a custom config: replace this file with a real OpenWrt .config
-# (must be >10KB) generated via make menuconfig.
+# Applied after load:
+#   - CONFIG_TARGET_ROOTFS_PARTSIZE=1024  (1G root partition)
+#   - Argon theme only
+#   - drop v2ray-plugin / geoview
+#   - DEFAULT_IP=192.168.100.253
+#
+# To pin your own package selection: replace this file with a real OpenWrt
+# .config from `make menuconfig` (file must be larger than ~10KB).

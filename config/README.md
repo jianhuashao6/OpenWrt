@@ -1,24 +1,21 @@
-# 配置说明
+# 配置目录说明
 
-本目录仅保留 **lede-master** 一套配置，供 X86_64 云编译使用。
+本目录仅保留 **lede-master + X86_64** 相关文件。
 
 ## 文件
 
-| 文件 | 作用 |
+| 路径 | 说明 |
 |------|------|
-| [`lede-master/config`](lede-master/config) | 传给 `make defconfig` 的 `.config`（目标、软件包） |
-| [`lede-master/diy-part1.sh`](lede-master/diy-part1.sh) | feeds `update/install` **之前**执行（可选加 feed、删包） |
-| [`lede-master/diy-part2.sh`](lede-master/diy-part2.sh) | feeds 安装 **之后**执行（默认 IP、主题、版本标识等） |
+| [`lede-master/config`](lede-master/config) | OpenWrt `.config`。若文件过小（占位），构建时自动从 [cs-star 备用源](https://raw.githubusercontent.com/cs-star/OpenWrt/main/config/lede-master/config) 拉取完整配置。 |
+| [`lede-master/diy-part1.sh`](lede-master/diy-part1.sh) | feeds 更新前：克隆 Argon，清理其它主题目录。 |
+| [`lede-master/diy-part2.sh`](lede-master/diy-part2.sh) | feeds 更新后：强制 Argon、默认 IP `192.168.100.253`、根分区 **1G**、剔除 geoview/v2ray-plugin。 |
 
-## 常用修改
+## 自定义
 
-1. **增减软件包**  
-   编辑 [`lede-master/config`](lede-master/config)，或本地 `make menuconfig` 后把生成的 `.config` 覆盖回去。
+1. 本地 `make menuconfig` 生成 `.config` 后覆盖 `lede-master/config`（需大于约 10KB）。
+2. 修改 IP / 分区：编辑 `diy-part2.sh` 顶部的 `DEFAULT_IP`、`ROOTFS_PARTSIZE`。
+3. 添加插件：在 `diy-part1.sh` 中 `git clone` 到 `package/`，并在 `.config` 中启用对应 `CONFIG_PACKAGE_xxx=y`。
 
-2. **默认 IP**  
-   已在 [`diy-part2.sh`](lede-master/diy-part2.sh) 中设为 `192.168.100.253`。若要改成其它地址，修改脚本中的 `DEFAULT_IP` 变量即可。
+## 仓库
 
-3. **额外 feed / 第三方包**  
-   在 [`diy-part1.sh`](lede-master/diy-part1.sh) 中按注释示例取消注释或自行添加（注意与 lede 分支兼容性）。
-
-更完整的使用步骤见仓库根目录 [README.md](../README.md)。
+https://github.com/jianhuashao6/OpenWrt
