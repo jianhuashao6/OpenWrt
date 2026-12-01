@@ -1,1 +1,6 @@
-PLACEHOLDER
+#
+# Automatically generated file; DO NOT EDIT.
+# LEDE Configuration
+#
+CONFIG_MODULES=y
+CONFIG_HAVE_DOT_CONFIG=y
