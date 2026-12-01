@@ -14,7 +14,9 @@ ARGON_DIR="package/luci-theme-argon"
 if [ ! -d "$ARGON_DIR/.git" ]; then
   rm -rf "$ARGON_DIR"
   log "正在克隆 luci-theme-argon ..."
-  git clone --depth=1 https://github.com/jerrykuku/luci-theme-argon.git "$ARGON_DIR"
+  git clone --depth=1 https://github.com/jerrykuku/luci-theme-argon.git "$ARGON_DIR" \
+    || die "克隆 luci-theme-argon 失败，请检查网络。"
+  [ -f "$ARGON_DIR/Makefile" ] || die "luci-theme-argon 缺少 Makefile。"
   log "luci-theme-argon 已添加"
 else
   log "luci-theme-argon 已存在，跳过克隆"
