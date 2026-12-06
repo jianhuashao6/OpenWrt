@@ -8,7 +8,7 @@ die() { printf '[diy-part1] ERROR: %s\n' "$*" >&2; exit 1; }
 [ -f "include/toplevel.mk" ] || die "请在 OpenWrt 源码根目录执行此脚本。"
 
 # ---------------------------------------------------------------------------
-# 1. 拉取 Argon（唯一主题）
+# 1. 拉取 / 更新 Argon（唯一主题）
 # ---------------------------------------------------------------------------
 ARGON_DIR="package/luci-theme-argon"
 if [ ! -d "$ARGON_DIR/.git" ]; then
@@ -19,7 +19,8 @@ if [ ! -d "$ARGON_DIR/.git" ]; then
   [ -f "$ARGON_DIR/Makefile" ] || die "luci-theme-argon 缺少 Makefile。"
   log "luci-theme-argon 已添加"
 else
-  log "luci-theme-argon 已存在，跳过克隆"
+  log "luci-theme-argon 已存在，尝试更新 ..."
+  git -C "$ARGON_DIR" pull --ff-only --depth=1 2>/dev/null || log "Argon 更新跳过（可忽略）"
 fi
 
 ARGON_CONFIG_DIR="package/luci-app-argon-config"
@@ -32,6 +33,8 @@ if [ ! -d "$ARGON_CONFIG_DIR/.git" ]; then
     rm -rf "$ARGON_CONFIG_DIR"
     log "luci-app-argon-config 不可用，跳过（可忽略）"
   fi
+else
+  git -C "$ARGON_CONFIG_DIR" pull --ff-only --depth=1 2>/dev/null || true
 fi
 
 # ---------------------------------------------------------------------------

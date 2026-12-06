@@ -1,12 +1,10 @@
 # Placeholder — full .config is downloaded at build time when this file is <10KB.
-# Fallback URL (see .github/workflows/build-x86.yml):
+# Fallback:
 #   https://raw.githubusercontent.com/cs-star/OpenWrt/main/config/lede-master/config
 #
 # Applied after load:
-#   - CONFIG_TARGET_ROOTFS_PARTSIZE=1024  (1G root partition)
-#   - Argon theme only
-#   - drop v2ray-plugin / geoview
+#   - CONFIG_TARGET_ROOTFS_PARTSIZE=1024
+#   - Argon only; drop v2ray-plugin / geoview
 #   - DEFAULT_IP=192.168.100.253
 #
-# To pin your own package selection: replace this file with a real OpenWrt
-# .config from `make menuconfig` (file must be larger than ~10KB).
+# To pin packages: replace with a real .config from make menuconfig (>10KB).

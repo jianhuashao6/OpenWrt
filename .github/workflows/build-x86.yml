@@ -1,6 +1,6 @@
 #============================================================================================
 # X86 only - lede-master（始终拉取最新源码）
-# 根分区默认 1G（CONFIG_TARGET_ROOTFS_PARTSIZE=1024）
+# 同步 cs-star，保留 1G 根分区 / 坏包剔除 / config 容错
 #============================================================================================
 
 name: X86设备编译固件 (lede-master)
@@ -8,8 +8,9 @@ name: X86设备编译固件 (lede-master)
 on:
   workflow_dispatch:
   repository_dispatch:
+  # 每周一 UTC 02:17（约北京 10:17 / 日本 11:17），避开整点减少被丢弃
   schedule:
-    - cron: '0 2 * * 1'
+    - cron: '17 2 * * 1'
 
 concurrency:
   group: openwrt-x86-${{ github.ref }}
@@ -25,7 +26,6 @@ env:
   CONFIG_FILE: config/lede-master/config
   DIY_P1_SH: config/lede-master/diy-part1.sh
   DIY_P2_SH: config/lede-master/diy-part2.sh
-  # 完整 .config 备份源（本地 config 损坏时自动拉取）
   CONFIG_FALLBACK_URL: https://raw.githubusercontent.com/cs-star/OpenWrt/main/config/lede-master/config
   UPLOAD_FIRMWARE: true
   UPLOAD_RELEASE: true
@@ -46,7 +46,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Free disk space
         uses: jlumbroso/free-disk-space@main
@@ -81,7 +81,7 @@ jobs:
           ccache -z || true
 
       - name: Cache ccache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: /workdir/.ccache
           key: ccache-x86-${{ runner.os }}-${{ hashFiles('config/lede-master/diy-part2.sh') }}
@@ -100,7 +100,7 @@ jobs:
 
           cd openwrt
           SOURCE_SHA=$(git rev-parse --short HEAD)
-          SOURCE_MSG=$(git log -1 --pretty=format:'%s' | tr -d '`|' | head -c 120)
+          SOURCE_MSG=$(git log -1 --pretty=format:'%s' | tr -d '`|\n\r' | head -c 120)
           SOURCE_DATE=$(git log -1 --pretty=format:'%ci')
 
           echo "----------------------------------------"
@@ -141,7 +141,6 @@ jobs:
             curl -fsSL "$CONFIG_FALLBACK_URL" -o .config
             echo "已加载备用 config ($(wc -c < .config) bytes)"
           fi
-          # 强制根分区 1G（1024 MB）
           if grep -q '^CONFIG_TARGET_ROOTFS_PARTSIZE=' .config; then
             sed -i "s/^CONFIG_TARGET_ROOTFS_PARTSIZE=.*/CONFIG_TARGET_ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}/" .config
           else
@@ -151,7 +150,6 @@ jobs:
           chmod +x "$GITHUB_WORKSPACE/$DIY_P2_SH"
           "$GITHUB_WORKSPACE/$DIY_P2_SH"
           make defconfig
-          # defconfig 后再次强制 1G + 剔除易坏包
           sed -i "s/^CONFIG_TARGET_ROOTFS_PARTSIZE=.*/CONFIG_TARGET_ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}/" .config
           sed -i \
             -e 's/^CONFIG_PACKAGE_v2ray-plugin=y/# CONFIG_PACKAGE_v2ray-plugin is not set/' \
@@ -207,7 +205,7 @@ jobs:
           rm -rf packages
           find . -maxdepth 1 -type f \( \
             -name '*.vdi' -o -name '*.vmdk' -o -name '*.vhdx' -o \
-            -name '*rootfs.tar.gz' -o -name '*.manifest' -o \
+            -name '*rootfs.tar.gz' -o -name '*.manifest' -o -name '*.json' -o \
             -name '*-ext4-combined.img' -o -name '*-squashfs-combined.img' \
           \) -delete 2>/dev/null || true
           FILE_DATE=$(date +%Y%m%d_%H%M)
@@ -235,15 +233,19 @@ jobs:
 
             | 项目 | 内容 |
             |------|------|
-            | 源码 | coolsnowwolf/lede `master` |
+            | 源码 | [coolsnowwolf/lede](https://github.com/coolsnowwolf/lede) `master` |
             | 提交 | `${{ env.SOURCE_SHA }}` — ${{ env.SOURCE_MSG }} |
+            | 提交时间 | ${{ env.SOURCE_DATE }} |
             | 默认 IP | `192.168.100.253` |
             | 账号 / 密码 | `root` / `password` |
             | 根分区 | **1G (1024MB)** |
             | 主题 | 仅 Argon |
             | 时区 | Asia/Shanghai |
 
-            访问 http://192.168.100.253 （请尽快修改密码）
+            **推荐刷机：** `*-combined-efi.img.gz`（UEFI）或 `*-combined.img.gz`（传统 BIOS）
+
+            访问 http://192.168.100.253  
+            登录：`root` / `password`（请尽快修改密码）
           files: ${{ env.FIRMWARE }}/*
           fail_on_unmatched_files: false
         env:
