@@ -1,16 +1,10 @@
-#============================================================================================
-# X86 only - lede-master（始终拉取最新 coolsnowwolf/lede）
-# 同步 cs-star；保留：1G 根分区 / config 备用源 / 剔除易坏 Go 包
-#============================================================================================
-
 name: X86设备编译固件 (lede-master)
 
 on:
   workflow_dispatch:
   repository_dispatch:
-  # 每周一 UTC 02:17（约北京 10:17 / 日本 11:17），避开整点减少被丢弃
   schedule:
-    - cron: '17 2 * * 1'
+    - cron: '17 2 * * 1'   # 周一 UTC 02:17
 
 concurrency:
   group: openwrt-x86-${{ github.ref }}
@@ -45,8 +39,7 @@ jobs:
       github.event.repository.owner.id == github.event.sender.id
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
 
       - name: Free disk space
         uses: jlumbroso/free-disk-space@main
@@ -59,33 +52,20 @@ jobs:
           docker-images: true
           swap-storage: true
 
-      - name: Show free space
-        run: df -hT
-
       - name: Init environment
         run: |
           set -e
           sudo -E apt-get -y update
           sudo -E DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
-            bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk gettext \
-            gcc-multilib g++-multilib git gnutls-dev gperf help2man intltool lib32gcc-s1 \
-            libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev \
-            libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev \
-            libreadline-dev libssl-dev libtool lld llvm mkisofs ninja-build p7zip p7zip-full \
-            patch pkgconf python3 python3-pip python3-ply python3-pyelftools qemu-utils \
-            re2c rsync scons squashfs-tools subversion swig texinfo unzip vim wget \
-            xmlto xxd zlib1g-dev file time golang-go || \
-          sudo -E DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
             build-essential ccache clang flex bison g++ gawk gcc-multilib g++-multilib \
             gettext git libncurses-dev libssl-dev python3 python3-setuptools python3-pyelftools \
-            rsync unzip zlib1g-dev file wget curl ccache libelf-dev qemu-utils \
-            p7zip-full genisoimage time subversion swig patch pkgconf golang-go
+            rsync unzip zlib1g-dev file wget curl libelf-dev qemu-utils p7zip-full genisoimage \
+            time subversion swig patch pkgconf golang-go libfuse-dev cmake ninja-build \
+            libgmp3-dev libmpc-dev libmpfr-dev autoconf automake libtool || true
           sudo -E apt-get -y autoremove --purge || true
           sudo -E apt-get clean
           sudo timedatectl set-timezone "$TZ"
-          sudo mkdir -p /workdir
-          sudo chown "$USER:$USER" /workdir
+          sudo mkdir -p /workdir && sudo chown "$USER:$USER" /workdir
           ccache -M "$CCACHE_MAXSIZE" || true
           ccache -z || true
 
@@ -98,37 +78,25 @@ jobs:
             ccache-x86-${{ runner.os }}-
             ccache-x86-
 
-      - name: Clone latest lede source
+      - name: Clone latest lede
         id: source
         working-directory: /workdir
         run: |
           set -e
-          echo ">>> 正在拉取最新 lede 源码 (branch: $REPO_BRANCH)..."
           git clone -q --single-branch --depth=1 --branch="$REPO_BRANCH" "$REPO_URL" openwrt
           ln -sf /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
-
           cd openwrt
           SOURCE_SHA=$(git rev-parse --short HEAD)
           SOURCE_MSG=$(git log -1 --pretty=format:'%s' | tr -d '`|\n\r' | head -c 120)
           SOURCE_DATE=$(git log -1 --pretty=format:'%ci')
-
-          echo "----------------------------------------"
-          echo "源码仓库 : $REPO_URL"
-          echo "分支     : $REPO_BRANCH"
-          echo "最新提交 : $SOURCE_SHA"
-          echo "提交信息 : $SOURCE_MSG"
-          echo "提交时间 : $SOURCE_DATE"
-          echo "----------------------------------------"
-
+          echo "lede $SOURCE_SHA | $SOURCE_MSG | $SOURCE_DATE"
           {
             echo "SOURCE_SHA=$SOURCE_SHA"
             echo "SOURCE_MSG=$SOURCE_MSG"
             echo "SOURCE_DATE=$SOURCE_DATE"
           } >> "$GITHUB_ENV"
-          echo "sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
-          df -hT
 
-      - name: Load diy-part1 & feeds
+      - name: diy-part1 & feeds
         run: |
           set -e
           cd openwrt
@@ -137,30 +105,21 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: Load config & diy-part2
+      - name: config & diy-part2
         run: |
           set -e
           cd openwrt
           CFG="$GITHUB_WORKSPACE/$CONFIG_FILE"
           if [ -f "$CFG" ] && [ "$(wc -c < "$CFG")" -gt 10000 ]; then
             cp -f "$CFG" .config
-            echo "已加载仓库 config ($(wc -c < .config) bytes)"
           else
-            echo "仓库 config 缺失或过小，从备用地址拉取完整配置..."
             curl -fsSL "$CONFIG_FALLBACK_URL" -o .config
-            echo "已加载备用 config ($(wc -c < .config) bytes)"
           fi
-          # 强制根分区 1G
-          if grep -q '^CONFIG_TARGET_ROOTFS_PARTSIZE=' .config; then
-            sed -i "s/^CONFIG_TARGET_ROOTFS_PARTSIZE=.*/CONFIG_TARGET_ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}/" .config
-          else
-            echo "CONFIG_TARGET_ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}" >> .config
-          fi
-          echo "根分区 CONFIG_TARGET_ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}"
+          sed -i "s/^CONFIG_TARGET_ROOTFS_PARTSIZE=.*/CONFIG_TARGET_ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}/" .config \
+            || echo "CONFIG_TARGET_ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}" >> .config
           chmod +x "$GITHUB_WORKSPACE/$DIY_P2_SH"
           "$GITHUB_WORKSPACE/$DIY_P2_SH"
           make defconfig
-          # defconfig 后再次强制 1G + 剔除易坏包
           sed -i "s/^CONFIG_TARGET_ROOTFS_PARTSIZE=.*/CONFIG_TARGET_ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}/" .config
           sed -i \
             -e 's/^CONFIG_PACKAGE_v2ray-plugin=y/# CONFIG_PACKAGE_v2ray-plugin is not set/' \
@@ -170,33 +129,26 @@ jobs:
           rm -rf feeds/packages/net/geoview package/feeds/packages/geoview \
             feeds/helloworld/v2ray-plugin package/feeds/helloworld/v2ray-plugin 2>/dev/null || true
           make defconfig
-          grep ROOTFS_PARTSIZE .config || true
 
-      - name: Download packages
+      - name: Download
         run: |
           set -e
           cd openwrt
           make download -j"$(nproc)"
           find dl -type f -size -1024c -delete 2>/dev/null || true
 
-      - name: Compile firmware
-        id: compile
+      - name: Compile
         run: |
           set -euo pipefail
           cd openwrt
-          export PATH="/usr/lib/ccache:$PATH"
-          export CCACHE_DIR="$CCACHE_DIR"
-          echo ">>> $(nproc) threads compiling (ccache enabled)..."
+          export PATH="/usr/lib/ccache:$PATH" CCACHE_DIR="$CCACHE_DIR"
           if make -j"$(nproc)"; then
             echo "status=success" >> "$GITHUB_ENV"
           else
-            echo ">>> 并行编译失败，降级为单线程 V=s ..."
             make -j1 V=s 2>&1 | tee /tmp/openwrt-build-fail.log
             echo "status=success" >> "$GITHUB_ENV"
           fi
-          echo ">>> ccache 统计："
           ccache -s || true
-          df -hT
 
       - name: Upload build log on failure
         if: failure()
@@ -223,10 +175,9 @@ jobs:
           FILE_DATE=$(date +%Y%m%d_%H%M)
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
           echo "FILE_DATE=$FILE_DATE" >> "$GITHUB_ENV"
-          echo ">>> 固件列表："
           ls -lh
 
-      - name: Upload firmware artifact
+      - name: Upload artifact
         if: env.UPLOAD_FIRMWARE == 'true' && env.status == 'success' && !cancelled()
         uses: actions/upload-artifact@v4
         with:
@@ -242,44 +193,29 @@ jobs:
           tag_name: x86-${{ env.FILE_DATE }}
           name: OpenWrt X86_64 ${{ env.FILE_DATE }}
           body: |
-            ### OpenWrt X86_64 固件
-
             | 项目 | 内容 |
             |------|------|
-            | 源码 | [coolsnowwolf/lede](https://github.com/coolsnowwolf/lede) `master` |
-            | 提交 | `${{ env.SOURCE_SHA }}` — ${{ env.SOURCE_MSG }} |
-            | 提交时间 | ${{ env.SOURCE_DATE }} |
-            | 目标 | x86_64 |
-            | 默认 IP | `192.168.100.253` |
-            | 根分区 | **1G** (`ROOTFS_PARTSIZE=1024`) |
-            | 主题 | **仅 Argon** |
-            | 时区 | Asia/Shanghai |
-            | 账号 / 密码 | `root` / `password` |
-            | 构建时间 | ${{ env.FILE_DATE }} |
+            | 源码 | coolsnowwolf/lede `${{ env.SOURCE_SHA }}` |
+            | IP | `192.168.100.253` |
+            | 账号 | `root` / `password` |
+            | 根分区 | **1G** |
+            | 主题 | Argon |
 
-            **推荐：** `*-combined-efi.img.gz`（UEFI）或 `*-combined.img.gz`（BIOS）
-
-            访问 http://192.168.100.253  
-            登录：`root` / `password`（请尽快修改密码）
+            推荐：`*-combined-efi.img.gz`（UEFI） / `*-combined.img.gz`（BIOS）  
+            http://192.168.100.253 — 请尽快改密
           files: ${{ env.FIRMWARE }}/*
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build summary
+      - name: Summary
         if: always()
         run: |
           {
             echo "### 构建摘要"
-            echo ""
-            echo "| 项目 | 内容 |"
-            echo "|------|------|"
             echo "| 状态 | ${{ env.status || 'failed' }} |"
-            echo "| 源码提交 | \`${{ env.SOURCE_SHA }}\` |"
-            echo "| 提交信息 | ${{ env.SOURCE_MSG }} |"
-            echo "| 构建时间 | ${{ env.FILE_DATE || 'N/A' }} |"
-            echo "| 根分区 | 1G |"
-            echo "| 主题 | Argon |"
+            echo "| 源码 | \`${{ env.SOURCE_SHA }}\` |"
+            echo "| 时间 | ${{ env.FILE_DATE || 'N/A' }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Cleanup old runs
