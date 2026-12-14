@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   repository_dispatch:
   schedule:
-    - cron: '17 2 * * 1'   # 周一 UTC 02:17
+    - cron: '17 2 * * 1'
 
 concurrency:
   group: openwrt-x86-${{ github.ref }}
@@ -21,8 +21,6 @@ env:
   DIY_P1_SH: config/lede-master/diy-part1.sh
   DIY_P2_SH: config/lede-master/diy-part2.sh
   CONFIG_FALLBACK_URL: https://raw.githubusercontent.com/cs-star/OpenWrt/main/config/lede-master/config
-  UPLOAD_FIRMWARE: true
-  UPLOAD_RELEASE: true
   TZ: Asia/Shanghai
   CCACHE_DIR: /workdir/.ccache
   CCACHE_MAXSIZE: 2G
@@ -41,8 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Free disk space
-        uses: jlumbroso/free-disk-space@main
+      - uses: jlumbroso/free-disk-space@main
         with:
           tool-cache: false
           android: true
@@ -52,7 +49,7 @@ jobs:
           docker-images: true
           swap-storage: true
 
-      - name: Init environment
+      - name: Init
         run: |
           set -e
           sudo -E apt-get -y update
@@ -66,11 +63,9 @@ jobs:
           sudo -E apt-get clean
           sudo timedatectl set-timezone "$TZ"
           sudo mkdir -p /workdir && sudo chown "$USER:$USER" /workdir
-          ccache -M "$CCACHE_MAXSIZE" || true
-          ccache -z || true
+          ccache -M "$CCACHE_MAXSIZE"; ccache -z || true
 
-      - name: Cache ccache
-        uses: actions/cache@v5
+      - uses: actions/cache@v5
         with:
           path: /workdir/.ccache
           key: ccache-x86-${{ runner.os }}-${{ hashFiles('config/lede-master/diy-part2.sh') }}
@@ -78,37 +73,24 @@ jobs:
             ccache-x86-${{ runner.os }}-
             ccache-x86-
 
-      - name: Clone latest lede
-        id: source
+      - name: Clone lede
         working-directory: /workdir
         run: |
           set -e
           git clone -q --single-branch --depth=1 --branch="$REPO_BRANCH" "$REPO_URL" openwrt
           ln -sf /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
           cd openwrt
-          SOURCE_SHA=$(git rev-parse --short HEAD)
-          SOURCE_MSG=$(git log -1 --pretty=format:'%s' | tr -d '`|\n\r' | head -c 120)
-          SOURCE_DATE=$(git log -1 --pretty=format:'%ci')
-          echo "lede $SOURCE_SHA | $SOURCE_MSG | $SOURCE_DATE"
-          {
-            echo "SOURCE_SHA=$SOURCE_SHA"
-            echo "SOURCE_MSG=$SOURCE_MSG"
-            echo "SOURCE_DATE=$SOURCE_DATE"
-          } >> "$GITHUB_ENV"
+          echo "SOURCE_SHA=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+          echo "SOURCE_MSG=$(git log -1 --pretty=format:'%s' | tr -d '`|\n\r' | head -c 100)" >> "$GITHUB_ENV"
 
-      - name: diy-part1 & feeds
+      - name: Feeds & config
         run: |
           set -e
           cd openwrt
-          chmod +x "$GITHUB_WORKSPACE/$DIY_P1_SH"
+          chmod +x "$GITHUB_WORKSPACE/$DIY_P1_SH" "$GITHUB_WORKSPACE/$DIY_P2_SH"
           "$GITHUB_WORKSPACE/$DIY_P1_SH"
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-
-      - name: config & diy-part2
-        run: |
-          set -e
-          cd openwrt
           CFG="$GITHUB_WORKSPACE/$CONFIG_FILE"
           if [ -f "$CFG" ] && [ "$(wc -c < "$CFG")" -gt 10000 ]; then
             cp -f "$CFG" .config
@@ -117,7 +99,6 @@ jobs:
           fi
           sed -i "s/^CONFIG_TARGET_ROOTFS_PARTSIZE=.*/CONFIG_TARGET_ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}/" .config \
             || echo "CONFIG_TARGET_ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}" >> .config
-          chmod +x "$GITHUB_WORKSPACE/$DIY_P2_SH"
           "$GITHUB_WORKSPACE/$DIY_P2_SH"
           make defconfig
           sed -i "s/^CONFIG_TARGET_ROOTFS_PARTSIZE=.*/CONFIG_TARGET_ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}/" .config
@@ -148,20 +129,19 @@ jobs:
             make -j1 V=s 2>&1 | tee /tmp/openwrt-build-fail.log
             echo "status=success" >> "$GITHUB_ENV"
           fi
-          ccache -s || true
 
-      - name: Upload build log on failure
+      - name: Upload log on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: openwrt-build-log-${{ github.run_id }}
+          name: build-log-${{ github.run_id }}
           path: |
             /tmp/openwrt-build-fail.log
             openwrt/logs
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Organize firmware
+      - name: Package & upload
         if: env.status == 'success' && !cancelled()
         run: |
           set -e
@@ -172,54 +152,37 @@ jobs:
             -name '*rootfs.tar.gz' -o -name '*.manifest' -o -name '*.json' -o \
             -name '*-ext4-combined.img' -o -name '*-squashfs-combined.img' \
           \) -delete 2>/dev/null || true
-          FILE_DATE=$(date +%Y%m%d_%H%M)
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
-          echo "FILE_DATE=$FILE_DATE" >> "$GITHUB_ENV"
+          echo "FILE_DATE=$(date +%Y%m%d_%H%M)" >> "$GITHUB_ENV"
           ls -lh
 
-      - name: Upload artifact
-        if: env.UPLOAD_FIRMWARE == 'true' && env.status == 'success' && !cancelled()
+      - name: Artifact
+        if: env.status == 'success' && !cancelled()
         uses: actions/upload-artifact@v4
         with:
           name: OpenWrt_x86_64_${{ env.FILE_DATE }}
           path: ${{ env.FIRMWARE }}
           retention-days: 7
-          if-no-files-found: error
 
-      - name: Create release
-        if: env.UPLOAD_RELEASE == 'true' && env.status == 'success' && !cancelled()
+      - name: Release
+        if: env.status == 'success' && !cancelled()
         uses: softprops/action-gh-release@v2
         with:
           tag_name: x86-${{ env.FILE_DATE }}
           name: OpenWrt X86_64 ${{ env.FILE_DATE }}
           body: |
-            | 项目 | 内容 |
-            |------|------|
-            | 源码 | coolsnowwolf/lede `${{ env.SOURCE_SHA }}` |
-            | IP | `192.168.100.253` |
-            | 账号 | `root` / `password` |
-            | 根分区 | **1G** |
-            | 主题 | Argon |
-
-            推荐：`*-combined-efi.img.gz`（UEFI） / `*-combined.img.gz`（BIOS）  
-            http://192.168.100.253 — 请尽快改密
+            `${{ env.SOURCE_SHA }}` · IP `192.168.100.253` · `root`/`password` · 根分区 1G · Argon
+            推荐 `*-combined-efi.img.gz`（UEFI）
           files: ${{ env.FIRMWARE }}/*
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Summary
-        if: always()
+      - if: always()
         run: |
-          {
-            echo "### 构建摘要"
-            echo "| 状态 | ${{ env.status || 'failed' }} |"
-            echo "| 源码 | \`${{ env.SOURCE_SHA }}\` |"
-            echo "| 时间 | ${{ env.FILE_DATE || 'N/A' }} |"
-          } >> "$GITHUB_STEP_SUMMARY"
+          echo "### ${{ env.status || 'failed' }} · \`${{ env.SOURCE_SHA }}\` · ${{ env.FILE_DATE || 'N/A' }}" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Cleanup old runs
-        if: always()
+      - if: always()
         uses: Mattraks/delete-workflow-runs@v2
         with:
           retain_days: 3
