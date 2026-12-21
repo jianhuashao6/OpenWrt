@@ -1,10 +1,2 @@
-# Placeholder — full .config is downloaded at build time when this file is <10KB.
-# Fallback:
-#   https://raw.githubusercontent.com/cs-star/OpenWrt/main/config/lede-master/config
-#
-# Applied after load:
-#   - CONFIG_TARGET_ROOTFS_PARTSIZE=1024
-#   - Argon only; drop v2ray-plugin / geoview
-#   - DEFAULT_IP=192.168.100.253
-#
-# To pin packages: replace with a real .config from make menuconfig (>10KB).
+# placeholder (<10KB → build pulls cs-star full .config)
+# https://raw.githubusercontent.com/cs-star/OpenWrt/main/config/lede-master/config
